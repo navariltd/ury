@@ -1,20 +1,18 @@
 from datetime import datetime, timedelta
 
 import frappe
-from erpnext.accounts.doctype.pos_invoice.pos_invoice import (
-    POSInvoice,
-    get_stock_availability,
-)
+from erpnext.accounts.doctype.pos_invoice.pos_invoice import POSInvoice
 from erpnext.manufacturing.doctype.bom.bom import get_bom_items_as_dict
 from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
-from erpnext.stock.stock_ledger import is_negative_stock_allowed
 from erpnext.stock.utils import get_stock_balance
 from frappe import _
 from frappe.model.meta import get_field_precision
 from frappe.utils import flt, get_datetime, now
 
+from ury.ury.hooks.ury_invoice_stock_mixin import URYInvoiceStockMixin
 
-class URYPOSInvoice(POSInvoice):
+
+class URYPOSInvoice(URYInvoiceStockMixin, POSInvoice):
     def before_insert(self):
         self.pos_invoice_naming()
         self.order_type_update()
@@ -36,6 +34,14 @@ class URYPOSInvoice(POSInvoice):
         self.calculate_and_set_times()
         self.validate_invoice_print()
         self.ro_reload_submit()
+
+    def on_submit(self):
+        super().on_submit()
+        self.invalidate_pos_stock_cache()
+
+    def on_cancel(self):
+        super().on_cancel()
+        self.invalidate_pos_stock_cache
 
     def on_trash(self):
         self.table_status_delete()
@@ -124,43 +130,6 @@ class URYPOSInvoice(POSInvoice):
                             "available": available_qty,
                         }
                     )
-
-    def validate_finished_item_stock(self, d):
-        """Validate available stock of a finished QSR item."""
-        available_stock, is_stock_item = get_stock_availability(
-            d.item_code, d.warehouse
-        )
-        if is_stock_item and flt(available_stock) < flt(d.stock_qty):
-            frappe.throw(
-                _(
-                    "Row #{}: Insufficient stock for '{}'. Required: {}, Available: {} in warehouse '{}'."
-                ).format(d.idx, d.item_name, d.stock_qty, available_stock, d.warehouse),
-                title=_("Insufficient Stock"),
-            )
-
-    def validate_normal_item_stock(self, d):
-        """Validate normal stock items not part of QSR groups."""
-        available_stock, is_stock_item, is_negative_stock_allowed = get_stock_availability(
-            d.item_code, d.warehouse
-        )
-
-        if is_negative_stock_allowed:
-            return
-
-        if is_stock_item and flt(available_stock) <= 0:
-            frappe.throw(
-                _("Row #{}: Item '{}' is out of stock in warehouse '{}'.").format(
-                    d.idx, d.item_name, d.warehouse
-                ),
-                title=_("Item Unavailable"),
-            )
-        elif is_stock_item and flt(available_stock) < flt(d.stock_qty):
-            frappe.throw(
-                _(
-                    "Row #{}: Insufficient stock for '{}'. Required: {}, Available: {} in warehouse '{}'."
-                ).format(d.idx, d.item_name, d.stock_qty, available_stock, d.warehouse),
-                title=_("Insufficient Stock"),
-            )
 
     def raise_if_missing_materials(self, missing_materials):
         """Raise a single combined error message for missing raw materials."""
@@ -452,21 +421,9 @@ class URYPOSInvoice(POSInvoice):
 
     @staticmethod
     def get_qsr_item_groups(pos_profile):
-        """
-        Get all item groups linked to the URY Production Unit assigned to this POS Profile.
-        """
-        production_unit = frappe.db.get_value(
-            "URY Production Unit", {"pos_profile": pos_profile}, "name"
-        )
+        from ury.ury.production_routing import get_qsr_item_groups
 
-        if not production_unit:
-            return []
-
-        return frappe.get_all(
-            "URY Production Item Groups",
-            filters={"parent": production_unit},
-            pluck="item_group",
-        )
+        return get_qsr_item_groups(pos_profile)
 
     def auto_complete_work_orders(self):
         """
@@ -487,7 +444,7 @@ class URYPOSInvoice(POSInvoice):
 
         work_orders = frappe.get_all(
             "Work Order",
-            filters={"pos_invoice": self.name},
+            filters={"invoice_type": "POS Invoice", "invoice": self.name},
             fields=["name", "status", "docstatus", "qty", "produced_qty"],
         )
 
@@ -605,11 +562,17 @@ class URYPOSInvoice(POSInvoice):
             kot_doc.start_time_serv = now()
             kot_doc.production_time = production_time_minutes
             kot_doc.order_status = "Served"
-
+            for row in kot_doc.kot_items:
+                if row.production_unit and row.active_quantity:
+                    row.prepared_quantity = row.active_quantity
+                    row.preparation_status = "Served"
+                    row.served_at = now()
+                    row.served_by = frappe.session.user
+            kot_doc.flags.ignore_validate_update_after_submit = True
             kot_doc.save(ignore_permissions=True)
 
         kots = frappe.get_all(
-            "URY KOT", filters={"invoice": self.name}, fields=["name"]
+            "URY KOT", filters={"invoice_type": "POS Invoice", "invoice": self.name}, fields=["name"]
         )
 
         for kot in kots:
@@ -623,3 +586,15 @@ class URYPOSInvoice(POSInvoice):
                 "Some Work Orders could not be completed:\n\n" + "\n".join(failed),
                 title="Auto Manufacture Errors",
             )
+
+    def invalidate_pos_stock_cache(self):
+        """
+        Clears the Redis cache for each item in this invoice
+        to ensure the POS shows updated stock levels.
+        """
+        if not self.items:
+            return
+        
+        for item in self.items:
+            cache_key = f"item_stock:{item.warehouse}:{item.item_code}"
+            frappe.cache().delete_value(cache_key)
