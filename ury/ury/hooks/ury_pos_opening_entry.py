@@ -1,4 +1,5 @@
 import frappe
+from erpnext.accounts.doctype.pos_opening_entry.pos_opening_entry import POSOpeningEntry
 from frappe.utils import today
 from frappe.utils import  get_datetime,today,now
 
@@ -61,3 +62,12 @@ def main_pos_open_check(doc,method):
             return flag
     else:
         pass
+
+
+class URYPOSOpeningEntry(POSOpeningEntry):
+	"""Allow concurrent sessions on a profile while retaining ERPNext's cashier lock."""
+
+	def check_open_pos_exists(self):
+		# ERPNext's profile-wide lock is unnecessary: invoices and closing entries
+		# are scoped to cashier, profile, and the session period.
+		return

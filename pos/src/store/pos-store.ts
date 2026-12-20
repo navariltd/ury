@@ -263,7 +263,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       }
 
       set({ profileLoading: true, error: null });
-      const combinedProfile = await getCombinedPosProfile();
+      const selectedProfile = sessionStorage.getItem('selected_pos_profile') || undefined;
+      const combinedProfile = await getCombinedPosProfile(selectedProfile);
       
       sessionStorage.setItem('posProfile', JSON.stringify(combinedProfile));
 
@@ -391,7 +392,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   fetchPaymentModes: async () => {
     try {
-      const modes = await getPaymentModes();
+      const modes = await getPaymentModes(sessionStorage.getItem('selected_pos_profile') || undefined);
       set({ paymentModes: modes });
     } catch (error) {
       console.error('Failed to fetch payment modes:', error);

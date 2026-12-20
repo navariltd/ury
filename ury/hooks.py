@@ -120,6 +120,7 @@ website_route_rules = [
 # Override standard doctype classes
 
 override_doctype_class = {
+	"POS Opening Entry": "ury.ury.hooks.ury_pos_opening_entry.URYPOSOpeningEntry",
 	"POS Invoice": "ury.ury.hooks.ury_pos_invoice.URYPOSInvoice",
 	"Sales Invoice": "ury.ury.hooks.ury_sales_invoice.URYSalesInvoice",
 }

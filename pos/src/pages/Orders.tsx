@@ -27,6 +27,7 @@ import { usePOSStore } from "../store/pos-store";
 import { useNavigate } from "react-router-dom";
 import PaymentDialog from "../components/PaymentDialog";
 import { call } from "../lib/frappe-sdk";
+import { getOrderKOTPrintHtml } from "../lib/order-api";
 
 export default function Orders() {
   const {
@@ -58,6 +59,7 @@ export default function Orders() {
   const [editLoading, setEditLoading] = React.useState(false);
   const [showPaymentDialog, setShowPaymentDialog] = React.useState(false);
   const [isPrinting, setIsPrinting] = React.useState(false);
+  const [isKotPrinting, setIsKotPrinting] = React.useState(false);
 
   useEffect(() => {
     fetchOrders();
@@ -244,6 +246,39 @@ export default function Orders() {
       console.error("Print failed: " + (err?.message || err));
     } finally {
       setIsPrinting(false);
+    }
+  }
+
+  async function handlePrintKOT() {
+    if (!selectedOrder) return;
+    setIsKotPrinting(true);
+    try {
+      const html = await getOrderKOTPrintHtml(selectedOrder.name);
+      if (!html) throw new Error("No KOT print content was returned.");
+
+      const printFrame = document.createElement("iframe");
+      printFrame.style.position = "fixed";
+      printFrame.style.right = "0";
+      printFrame.style.bottom = "0";
+      printFrame.style.width = "0";
+      printFrame.style.height = "0";
+      printFrame.style.border = "0";
+      document.body.appendChild(printFrame);
+
+      printFrame.onload = () => {
+        printFrame.contentWindow?.focus();
+        printFrame.contentWindow?.print();
+        setTimeout(() => printFrame.remove(), 2000);
+      };
+
+      const frameDoc = printFrame.contentWindow?.document;
+      frameDoc?.open();
+      frameDoc?.write(html);
+      frameDoc?.close();
+    } catch (err) {
+      showToast.error(err instanceof Error ? err.message : "Failed to print KOT.");
+    } finally {
+      setIsKotPrinting(false);
     }
   }
 
@@ -593,8 +628,18 @@ export default function Orders() {
             </div>
 
             {/* Sticky Bottom Section - Single Row: Print | Payment | Total */}
-            <div className='border-t border-gray-200 p-6 bg-gray-50 sticky bottom-0 left-0 right-0 z-10'>
-              <div className='flex items-center gap-3 w-full'>
+            <div className='border-t border-gray-200 p-3 sm:p-4 bg-gray-50 sticky bottom-0 left-0 right-0 z-10'>
+              <div className='flex items-center gap-2 w-full'>
+                <Button
+                  size='sm'
+                  variant='outline'
+                  className='flex-shrink-0 px-2 text-xs'
+                  onClick={handlePrintKOT}
+                  disabled={isKotPrinting}
+                >
+                  {isKotPrinting ? <Spinner className='w-3 h-3 mr-1' hideMessage /> : <Printer className='w-3 h-3 mr-1' />}
+                  Print KOT
+                </Button>
                 {/* Print Icon Button */}
                 <Button
                   size='icon'
@@ -632,7 +677,7 @@ export default function Orders() {
                   </Button>
                 )}
                 {/* Total */}
-                <span className='ml-auto text-xl font-bold text-gray-900 whitespace-nowrap'>
+                <span className='ml-auto flex-shrink-0 text-lg sm:text-xl font-bold text-gray-900 whitespace-nowrap'>
                   {formatCurrency(selectedOrder.rounded_total)}
                 </span>
               </div>

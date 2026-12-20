@@ -316,7 +316,7 @@ def getRoom():
 
 @frappe.whitelist()
 def getModeOfPayment():
-	posDetails = getPosProfile()
+	posDetails = getPosProfile(frappe.form_dict.get("pos_profile"))
 	posProfile = posDetails["pos_profile"]
 	posProfiles = frappe.get_doc("POS Profile", posProfile)
 	mode_of_payments = posProfiles.payments
@@ -623,20 +623,38 @@ def getCashier(room):
 
 
 @frappe.whitelist()
-def getPosProfile():
-	branchName = getBranch()
+def getPosProfiles():
+	"""List enabled POS Profiles explicitly assigned to the current user."""
+	user = frappe.session.user
+	profiles = frappe.get_all(
+		"POS Profile User", filters={"user": user, "parenttype": "POS Profile"}, pluck="parent"
+	)
+	return [
+		name for name in profiles
+		if not frappe.db.get_value("POS Profile", name, "disabled")
+		and frappe.has_permission("POS Profile", "read", doc=name)
+	]
+
+
+@frappe.whitelist()
+def getPosProfile(pos_profile=None):
+	user_branch = getBranch()
 	waiter = frappe.session.user
 	bill_present = False
 	qz_host = None
 	printer = None
 	cashier = None
 	owner = None
-	posProfile = frappe.db.exists("POS Profile", {"branch": branchName})
+	eligible_profiles = getPosProfiles()
+	posProfile = pos_profile or next((p for p in eligible_profiles if frappe.db.get_value("POS Profile", p, "branch") == user_branch), None)
+	if posProfile not in eligible_profiles:
+		frappe.throw(_("You are not authorized to use POS Profile {0}.").format(posProfile or ""), frappe.PermissionError)
 	if not posProfile:
 		frappe.throw(
-			_("No POS Profile is configured for Branch {0}.").format(branchName)
+			_("No POS Profile is configured for Branch {0}.").format(user_branch)
 		)
 	pos_profiles = frappe.get_doc("POS Profile", posProfile)
+	branchName = pos_profiles.branch
 	global_defaults = frappe.get_single("Global Defaults")
 	disable_rounded_total = global_defaults.disable_rounded_total
 
@@ -797,16 +815,17 @@ def getPosInvoiceItems(invoice):
 
 
 @frappe.whitelist()
-def posOpening():
-	branchName = getBranch()
+def posOpening(pos_profile=None):
+	if pos_profile and pos_profile not in getPosProfiles():
+		frappe.throw(_("You are not authorized to use POS Profile {0}.").format(pos_profile), frappe.PermissionError)
 	pos_opening_list = frappe.get_all(
 		"POS Opening Entry",
 		fields=["name", "docstatus", "status", "posting_date"],
 		filters={
-			"branch": branchName,
 			"status": "Open",
 			"docstatus": 1,
 			"user": frappe.session.user,
+			**({"pos_profile": pos_profile} if pos_profile else {}),
 		},
 	)
 	if not pos_opening_list:
@@ -961,6 +980,10 @@ def getAllOrders(limit, limit_start):
 @frappe.whitelist()
 def create_opening_voucher(company: str, pos_profile: str, balance_details: list):
 	try:
+		if pos_profile not in getPosProfiles():
+			frappe.throw(_("You are not authorized to open POS Profile {0}.").format(pos_profile), frappe.PermissionError)
+		if frappe.db.get_value("POS Profile", pos_profile, "company") != company:
+			frappe.throw(_("Company does not match the selected POS Profile."))
 		new_pos_opening = frappe.get_doc(
 			{
 				"doctype": "POS Opening Entry",
@@ -984,6 +1007,8 @@ def create_opening_voucher(company: str, pos_profile: str, balance_details: list
 def get_closing_preview(pos_opening_entry: str):
 	"""Return a preview summary for the dialog (doesn't save anything)."""
 	opening_entry = frappe.get_doc("POS Opening Entry", pos_opening_entry)
+	if opening_entry.user != frappe.session.user:
+		frappe.throw(_("You can only close your own POS session."), frappe.PermissionError)
 
 	existing_closing = check_existing_closing_entry(pos_opening_entry)
 	if existing_closing:
@@ -1100,6 +1125,8 @@ def submit_pos_closing(pos_opening_entry: str, closing_amounts: list | None = No
 			return existing_closing
 
 		opening_entry = frappe.get_doc("POS Opening Entry", pos_opening_entry)
+		if opening_entry.user != frappe.session.user:
+			frappe.throw(_("You can only close your own POS session."), frappe.PermissionError)
 		closing_entry = make_closing_entry_from_opening(opening_entry)
 
 		# inject actual amounts

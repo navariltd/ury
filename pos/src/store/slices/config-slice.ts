@@ -55,7 +55,8 @@ export const createConfigSlice: StateCreator<
 
       // Check session storage first if not forcing refresh
       const cached = sessionStorage.getItem('posProfile');
-      if (cached && !forceRefresh) {
+      const selectedProfile = sessionStorage.getItem('selected_pos_profile');
+      if (cached && !forceRefresh && JSON.parse(cached).name === selectedProfile) {
         const profile = JSON.parse(cached);
         set({ posProfile: profile });
         // Extract and set allowed roles from the profile
@@ -66,7 +67,7 @@ export const createConfigSlice: StateCreator<
       }
 
       // If not in cache or forcing refresh, fetch from API
-      const profile = await getCombinedPosProfile();
+      const profile = await getCombinedPosProfile(selectedProfile || undefined);
       
       // Cache the profile
       sessionStorage.setItem('posProfile', JSON.stringify(profile));

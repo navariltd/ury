@@ -81,4 +81,11 @@ export interface SyncOrderRequest {
 
 export const syncOrder = async (data: SyncOrderRequest) => {
   return call.post( 'ury.ury.doctype.ury_order.ury_order.sync_order',data);
-}; 
+};
+
+export async function getOrderKOTPrintHtml(invoiceName: string): Promise<string> {
+  const response = await call.post('ury.ury.doctype.ury_kot.ury_kot.print_order_kot', {
+    invoice_name: invoiceName,
+  });
+  return response.message?.html || '';
+}

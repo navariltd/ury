@@ -7,7 +7,7 @@ from erpnext.manufacturing.doctype.work_order.work_order import make_stock_entry
 from erpnext.stock.utils import get_stock_balance
 from frappe import _
 from frappe.model.meta import get_field_precision
-from frappe.utils import flt, get_datetime, now
+from frappe.utils import flt, get_datetime, getdate, now
 
 from ury.ury.hooks.ury_invoice_stock_mixin import URYInvoiceStockMixin
 
@@ -95,6 +95,57 @@ class URYSalesInvoice(URYInvoiceStockMixin, SalesInvoice):
 
 		if self.taxes_and_charges and not len(self.get("taxes")):
 			self.set_taxes()
+
+	def validate_pos_opening_entry(self):
+		"""Validate this cashier's open session without locking the whole profile."""
+		cashier = self.owner or frappe.session.user
+		opening_entries = frappe.get_all(
+			"POS Opening Entry",
+			fields=["name", "period_start_date"],
+			filters={
+				"pos_profile": self.pos_profile,
+				"status": "Open",
+				"docstatus": 1,
+				"user": cashier,
+			},
+			order_by="period_start_date desc",
+		)
+		if not opening_entries:
+			frappe.throw(
+				title=_("POS Opening Entry Missing"),
+				msg=_("No open POS Opening Entry found for user {0} and POS Profile {1}.").format(
+					frappe.bold(cashier), frappe.bold(self.pos_profile)
+				),
+			)
+		if len(opening_entries) > 1:
+			frappe.throw(
+				title=_("Multiple POS Opening Entry"),
+				msg=_("User {0} has multiple open POS Opening Entries for POS Profile {1}.").format(
+					frappe.bold(cashier), frappe.bold(self.pos_profile)
+				),
+			)
+
+		opening_entry = opening_entries[0]
+		if self.set_posting_time:
+			posting_datetime = get_datetime(f"{self.posting_date} {self.posting_time or '00:00:00'}")
+			if getdate(posting_datetime) != getdate(opening_entry.period_start_date) or (
+				posting_datetime < get_datetime(opening_entry.period_start_date)
+			):
+				frappe.throw(
+					_(
+						"Posting date and time must be on the same day as, and at or after, the start of POS Opening Entry {0}: {1}."
+					).format(opening_entry.name, opening_entry.period_start_date)
+				)
+			if getdate(posting_datetime) < getdate():
+				return
+
+		if getdate(opening_entry.period_start_date) != getdate():
+			frappe.throw(
+				title=_("Outdated POS Opening Entry"),
+				msg=_("POS Opening Entry - {0} is outdated. Please close the POS and create a new POS Opening Entry.").format(
+					opening_entry.name
+				),
+			)
 
 	def before_submit(self):
 		self.auto_complete_work_orders()

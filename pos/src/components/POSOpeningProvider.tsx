@@ -17,9 +17,9 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
   const checkPOSStatus = async () => {
     try {
       setIsLoading(true);
-      
+
       // First check if POS is opened
-      const openingResponse = await checkPOSOpening();
+      const openingResponse = await checkPOSOpening(posProfile?.name);
       console.log(openingResponse);
       if (openingResponse.status === "not_opened") {
         // POS is not opened
@@ -87,4 +87,4 @@ const POSOpeningProvider = ({ children }: POSOpeningProviderProps) => {
   return <>{children}</>;
 };
 
-export default POSOpeningProvider; 
+export default POSOpeningProvider;

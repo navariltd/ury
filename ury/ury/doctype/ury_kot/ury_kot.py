@@ -9,6 +9,7 @@ from frappe import _
 from frappe.model.document import Document
 from frappe.utils import get_datetime, now, flt
 from frappe.utils.print_format import print_by_server
+from ury.ury.api.ury_kot_access import assert_kot_access
 
 
 class URYKOT(Document):
@@ -188,6 +189,58 @@ class URYKOT(Document):
         sync_work_orders(item_totals, existing_map, company, fg_warehouse, invoice_type, invoice_id)
 
         cleanup_obsolete_work_orders(item_totals, existing_map)
+
+
+@frappe.whitelist(methods=["POST"])
+def print_order_kot(invoice_name):
+    """Render the submitted KOT with its configured format for browser printing."""
+    invoice_type = frappe.get_single_value("POS Settings", "invoice_type")
+    kot_name = frappe.db.get_value(
+        "URY KOT",
+        {"invoice_type": invoice_type, "invoice": invoice_name, "docstatus": 1},
+        "name",
+        order_by="creation desc",
+    )
+    if not kot_name:
+        frappe.throw(_("No submitted KOT was found for order {0}.").format(invoice_name))
+
+    kot = frappe.get_doc("URY KOT", kot_name)
+    assert_kot_access(kot)
+
+    print_format = None
+    production_units = sorted({row.production_unit for row in kot.kot_items if row.production_unit})
+    for production_unit in production_units:
+        print_format = frappe.db.get_value(
+            "URY Printer Settings",
+            {"parent": production_unit, "parenttype": "URY Production Unit", "kot_print": 1},
+            "kot_print_format",
+            order_by="idx",
+        )
+        if print_format:
+            break
+
+    if not print_format and kot.restaurant_table and not kot.table_takeaway:
+        room = frappe.db.get_value("URY Table", kot.restaurant_table, "restaurant_room")
+        if room:
+            print_format = frappe.db.get_value(
+                "URY Printer Settings",
+                {"parent": room, "parenttype": "URY Room", "kot_print": 1},
+                "kot_print_format",
+                order_by="idx",
+            )
+
+    if not print_format:
+        print_format = frappe.db.get_value(
+            "URY Printer Settings",
+            {"parent": kot.pos_profile, "parenttype": "POS Profile", "kot_print": 1},
+            "kot_print_format",
+            order_by="idx",
+        )
+
+    return {
+        "kot": kot.name,
+        "html": frappe.get_print("URY KOT", kot.name, print_format=print_format),
+    }
 
 
 def get_all_kots(invoice_type, invoice_id):
