@@ -2,7 +2,7 @@ import { RefreshCw, AlertTriangle, MonitorX } from 'lucide-react';
 import { useState, useEffect } from 'react';
 import { Button } from './ui';
 import { call } from '../lib/frappe-sdk';
-import { getCombinedPosProfile } from '../lib/pos-profile-api';
+import { getCombinedPosProfile, getEligiblePosProfiles } from '../lib/pos-profile-api';
 import CurrencyInput from 'react-currency-input-field';
 import { getCurrencySymbol } from '../lib/utils';
 import POSClosingDialog from './POSClosingDialog';
@@ -16,9 +16,12 @@ const POSOpeningDialog = ({ onReload, type }: POSOpeningDialogProps) => {
   const isOpeningIssue = type === 'opening';
   const [showForm, setShowForm] = useState(false);
   const [showClosingDialog, setShowClosingDialog] = useState(false);
-  const [profile, setProfile] = useState<any[]>([]);
+  const [profile, setProfile] = useState<any | null>(null);
+  const [eligibleProfiles, setEligibleProfiles] = useState<string[]>([]);
+  const [selectedProfile, setSelectedProfile] = useState(sessionStorage.getItem('selected_pos_profile') || '');
   const [balanceDetails, setBalanceDetails] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
   const handleClosedPOS = () => {
     setShowClosingDialog(false);
@@ -29,30 +32,41 @@ const POSOpeningDialog = ({ onReload, type }: POSOpeningDialogProps) => {
   useEffect(() => {
     if (!showForm) return;
     (async () => {
-      const p = await getCombinedPosProfile();
-      setProfile(p);
-
-      const res = await call.get('frappe.client.get', {
-        doctype: 'POS Profile',
-        name: p.name,
-      });
-
-      setBalanceDetails(
-        (res.message?.payments || []).map((pay: any) => ({
+      try {
+        setLoadError('');
+        const names = await getEligiblePosProfiles();
+        setEligibleProfiles(names);
+        const selected = selectedProfile || names[0];
+        if (!selected || !names.includes(selected)) throw new Error('No authorized POS Profile is available.');
+        setSelectedProfile(selected);
+        const p = await getCombinedPosProfile(selected);
+        setProfile(p);
+        const res = await call.get('frappe.client.get', { doctype: 'POS Profile', name: p.name });
+        setBalanceDetails((res.message?.payments || []).map((pay: any) => ({
           mode_of_payment: pay.mode_of_payment,
           opening_amount: 0,
-        }))
-      );
+        })));
+      } catch (error) {
+        setLoadError((error as Error).message || 'Failed to load POS Profile settings.');
+      }
     })();
-  }, [showForm]);
+  }, [showForm, selectedProfile]);
+
+  const changeProfile = async (name: string) => {
+    setSelectedProfile(name);
+    sessionStorage.setItem('selected_pos_profile', name);
+    sessionStorage.removeItem('posProfile');
+    sessionStorage.removeItem('payment_modes');
+    window.location.reload();
+  };
 
   const handleSubmit = async () => {
-    if (!profile) return;
+    if (!profile || !selectedProfile) return;
     setLoading(true);
 
     try {
       const res = await call.post('ury.ury_pos.api.create_opening_voucher', {
-        pos_profile: profile.name,
+        pos_profile: selectedProfile,
         company: profile.company,
         branch: profile.branch,
         warehouse: profile.warehouse,
@@ -68,7 +82,7 @@ const POSOpeningDialog = ({ onReload, type }: POSOpeningDialogProps) => {
       setLoading(false);
     }
   };
-  
+
   const handleSwitchToDesk = () => {
     // Get the current domain and open /app in a new tab
     const currentDomain = window.location.origin;
@@ -111,8 +125,8 @@ return (
             <div className="space-y-3">
               {isOpeningIssue ? (
                 <>
-                  <Button 
-                    onClick={onReload} 
+                  <Button
+                    onClick={onReload}
                     className="w-full bg-blue-600 text-white"
                   >
                     <RefreshCw className="w-5 h-5 mr-2" />
@@ -128,8 +142,8 @@ return (
                 </>
               ) : (
                 <>
-                  <Button 
-                      onClick={onReload} 
+                  <Button
+                      onClick={onReload}
                       className="w-full bg-blue-600 text-white"
                     >
                       <RefreshCw className="w-5 h-5 mr-2" />
@@ -149,11 +163,18 @@ return (
         ) : (
           <div>
             <h2 className="text-xl font-bold mb-4">Create POS Opening Entry</h2>
+            {loadError && <p className="mb-4 text-red-600" role="alert">{loadError}</p>}
+
+            {eligibleProfiles.length > 1 && <label className="block mb-4">POS Profile
+              <select className="ml-3 border rounded p-2" value={selectedProfile} onChange={e => changeProfile(e.target.value)}>
+                {eligibleProfiles.map(name => <option key={name} value={name}>{name}</option>)}
+              </select>
+            </label>}
 
             {/* Profile details  */}
             <div className="mb-6 space-y-2 text-sm text-gray-700 border rounded p-4 bg-gray-50">
-              <div><strong>Company:</strong> {profile.company}</div>
-              <div><strong>POS Profile:</strong> {profile.name}</div>
+              <div><strong>Company:</strong> {profile?.company}</div>
+              <div><strong>POS Profile:</strong> {profile?.name}</div>
             </div>
 
             {/* Payment inputs  */}
@@ -190,4 +211,4 @@ return (
   );
 };
 
-export default POSOpeningDialog; 
+export default POSOpeningDialog;

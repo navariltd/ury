@@ -101,19 +101,34 @@ export interface PosProfileFullResponse {
   message: PosProfileFull;
 }
 
-export async function getPosProfileLimitedFields(): Promise<PosProfileLimited> {
-  const res = await call.get('ury.ury_pos.api.getPosProfile');
-  return res.message;
+export async function getPosProfileLimitedFields(posProfile?: string): Promise<PosProfileLimited> {
+  try {
+    const res = await call.get('ury.ury_pos.api.getPosProfile', posProfile ? { pos_profile: posProfile } : {});
+    return res.message;
+  } catch (error) {
+    console.error('[URY POS] getPosProfile request failed', error);
+    throw error;
+  }
 }
 
 export async function getPosProfileFull(posProfileName: string): Promise<PosProfileFull> {
-  const doc = await db.getDoc(DOCTYPES.POS_PROFILE, posProfileName);
-  return doc;
+  try {
+    const doc = await db.getDoc(DOCTYPES.POS_PROFILE, posProfileName);
+    return doc;
+  } catch (error) {
+    console.error(`[URY POS] Failed to load POS Profile "${posProfileName}"`, error);
+    throw error;
+  }
 }
 
-export async function getCombinedPosProfile(): Promise<PosProfileCombined> {
+export async function getEligiblePosProfiles(): Promise<string[]> {
+  const res = await call.get('ury.ury_pos.api.getPosProfiles');
+  return res.message || [];
+}
+
+export async function getCombinedPosProfile(posProfile?: string): Promise<PosProfileCombined> {
   // Get limited fields first
-  const limitedProfile = await getPosProfileLimitedFields();
+  const limitedProfile = await getPosProfileLimitedFields(posProfile);
   
   // Get full profile using the pos_profile name from limited profile
   const fullProfile = await getPosProfileFull(limitedProfile.pos_profile);

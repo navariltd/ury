@@ -9,7 +9,7 @@ interface PaymentModeResponse {
   message: PaymentMode[];
 }
 
-export const getPaymentModes = async (): Promise<string[]> => {
+export const getPaymentModes = async (posProfile?: string): Promise<string[]> => {
   // Check session storage first
   const cached = sessionStorage.getItem('payment_modes');
   if (cached) {
@@ -17,16 +17,16 @@ export const getPaymentModes = async (): Promise<string[]> => {
   }
 
   try {
-    const response = await call.get<PaymentModeResponse>("ury.ury_pos.api.getModeOfPayment");
+    const response = await call.get<PaymentModeResponse>("ury.ury_pos.api.getModeOfPayment", posProfile ? { pos_profile: posProfile } : {});
 
     const paymentModes = response.message.map((mode:PaymentMode) => mode.mode_of_payment);
-    
+
     // Cache in session storage
     sessionStorage.setItem('payment_modes', JSON.stringify(paymentModes));
-    
+
     return paymentModes;
   } catch (error) {
     console.error('Failed to fetch payment modes:', error);
     throw error;
   }
-}; 
+};

@@ -55,19 +55,19 @@ export const createConfigSlice: StateCreator<
 
       // Check session storage first if not forcing refresh
       const cached = sessionStorage.getItem('posProfile');
-      if (cached && !forceRefresh) {
+      const selectedProfile = sessionStorage.getItem('selected_pos_profile');
+      if (cached && !forceRefresh && JSON.parse(cached).name === selectedProfile) {
         const profile = JSON.parse(cached);
         set({ posProfile: profile });
         // Extract and set allowed roles from the profile
         const allowedRoles = profile.role_allowed_for_billing?.map((role: RolePermission) => role.role) || [];
-        console.log("allowedRoles", allowedRoles);
         get().setAllowedRoles(allowedRoles);
         set({ isLoading: false });
         return;
       }
 
       // If not in cache or forcing refresh, fetch from API
-      const profile = await getCombinedPosProfile();
+      const profile = await getCombinedPosProfile(selectedProfile || undefined);
       
       // Cache the profile
       sessionStorage.setItem('posProfile', JSON.stringify(profile));
@@ -78,6 +78,7 @@ export const createConfigSlice: StateCreator<
       get().setAllowedRoles(allowedRoles);
       set({ isLoading: false });
     } catch (error) {
+      console.error('[URY POS] POS Profile initialization failed', error);
       set({ 
         error: (error as Error).message,
         isLoading: false,
@@ -90,6 +91,12 @@ export const createConfigSlice: StateCreator<
     const { allowedRoles } = get();
 
     if (!user || !user.roles || !allowedRoles.length) {
+      console.error('[URY POS] Access check cannot be completed', {
+        user,
+        userRoles: user?.roles,
+        allowedRoles,
+        reason: !user ? 'No authenticated user' : !user.roles ? 'User roles are missing' : 'POS Profile has no billing roles',
+      });
       set({ hasAccess: false });
       return;
     }
@@ -100,6 +107,11 @@ export const createConfigSlice: StateCreator<
 
     // If no access, we could redirect or show an error message
     if (!hasAccess) {
+      console.error('[URY POS] Access denied by role check', {
+        user: user.name,
+        userRoles: user.roles,
+        allowedRoles,
+      });
       set({ error: 'You do not have permission to access this application.' });
     }
   },
@@ -109,4 +121,4 @@ export const createConfigSlice: StateCreator<
     // After setting new roles, recheck access
     get().checkAccess();
   },
-}); 
+});

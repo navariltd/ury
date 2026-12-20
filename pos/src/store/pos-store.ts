@@ -243,9 +243,19 @@ export const usePOSStore = create<POSStore>((set, get) => ({
           posProfile: profile, 
           profileLoading: false,
           currency: profile.currency || 'INR',
-          defaultCustomer: null,
-          selectedCustomer: null,
         });
+
+        // If default customer isn't set yet, fetch it even when cached
+        if (!get().defaultCustomer && profile.customer) {
+          const defaultCustomer = await getDefaultCustomerFromProfile(profile);
+          const customerData = defaultCustomer ? {
+            id: defaultCustomer.name,
+            name: defaultCustomer.customer_name,
+            phone: defaultCustomer.mobile_number,
+          } : null;
+          set({ defaultCustomer: customerData, selectedCustomer: customerData});
+        }
+
         if (!storage.getItem('currencySymbol')) {
           await get().fetchCurrencySymbol();
         }
@@ -253,7 +263,8 @@ export const usePOSStore = create<POSStore>((set, get) => ({
       }
 
       set({ profileLoading: true, error: null });
-      const combinedProfile = await getCombinedPosProfile();
+      const selectedProfile = sessionStorage.getItem('selected_pos_profile') || undefined;
+      const combinedProfile = await getCombinedPosProfile(selectedProfile);
       
       sessionStorage.setItem('posProfile', JSON.stringify(combinedProfile));
 
@@ -381,7 +392,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
 
   fetchPaymentModes: async () => {
     try {
-      const modes = await getPaymentModes();
+      const modes = await getPaymentModes(sessionStorage.getItem('selected_pos_profile') || undefined);
       set({ paymentModes: modes });
     } catch (error) {
       console.error('Failed to fetch payment modes:', error);
@@ -689,7 +700,7 @@ export const usePOSStore = create<POSStore>((set, get) => ({
     const { fetchMenuItems, defaultCustomer } = get();
     
     set({
-      selectedCustomer: defaultCustomer || null,
+      selectedCustomer: defaultCustomer,
       selectedTable: null,
       selectedRoom: null,
       selectedAggregator: null,
