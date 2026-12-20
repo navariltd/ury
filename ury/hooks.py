@@ -25,6 +25,7 @@ add_to_apps_screen = [
 # include js, css files in header of desk.html
 # app_include_css = "/assets/ury/css/ury.css"
 app_include_js = [
+	"/assets/ury/js/pwa.js",
 	"/assets/ury/js/quick_entry.js",
 	"/assets/ury/js/pos_print.js",
 	"/assets/ury/js/restrict_qty_edit_pos.js",
@@ -55,7 +56,7 @@ page_js = {"point-of-sale": ["public/js/pos_extend.js"]}
 website_context = {"splash_image": "/assets/ury/Images/ury-logo.jpg"}
 
 website_route_rules = [
-	{"from_route": "/pos/sw.js", "to_route": "pos-sw.min.js"},
+	{"from_route": "/desk/sw.js", "to_route": "ury-sw.min.js"},
 	{"from_route": "/pos/<path:app_path>", "to_route": "pos"},
 	{"from_route": "/urypos/<path:app_path>", "to_route": "urypos"},
 	{"from_route": "/URYMosaic/<path:app_path>", "to_route": "URYMosaic"},
