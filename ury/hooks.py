@@ -55,6 +55,7 @@ page_js = {"point-of-sale": ["public/js/pos_extend.js"]}
 website_context = {"splash_image": "/assets/ury/Images/ury-logo.jpg"}
 
 website_route_rules = [
+	{"from_route": "/pos/sw.js", "to_route": "pos-sw.min.js"},
 	{"from_route": "/pos/<path:app_path>", "to_route": "pos"},
 	{"from_route": "/urypos/<path:app_path>", "to_route": "urypos"},
 	{"from_route": "/URYMosaic/<path:app_path>", "to_route": "URYMosaic"},
